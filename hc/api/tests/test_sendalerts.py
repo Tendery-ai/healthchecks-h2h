@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import json
 from datetime import timedelta as td
 from unittest.mock import Mock, call, patch
 
 from django.utils.timezone import now
 
 from hc.api.management.commands.sendalerts import Command, notify
-from hc.api.models import Channel, Check, Flip
+from hc.api.models import Channel, Check, Flip, Notification
 from hc.api.transports import TransportError
 from hc.test import BaseTestCase
 
@@ -244,3 +245,61 @@ class SendAlertsTestCase(BaseTestCase):
         self.assertEqual(
             statsd.incr.mock_calls, [call("hc.notifications.webhook.fail")]
         )
+
+    @patch("hc.api.transports.curl.request", autospec=True)
+    @patch("hc.lib.emails.Message.send", autospec=True)
+    def test_it_sends_remaining_alerts_when_one_channel_fails(
+        self, mock_send: Mock, mock_request: Mock
+    ) -> None:
+        # The mail server refuses the connection
+        mock_send.side_effect = ConnectionRefusedError(111, "Connection refused")
+        mock_request.return_value.status_code = 200
+
+        check = Check(project=self.project, status="down")
+        check.last_ping = now() - td(days=2)
+        check.save()
+
+        flip = Flip(owner=check, created=check.last_ping)
+        flip.old_status = "up"
+        flip.new_status = "down"
+        flip.save()
+
+        # Channels are notified in last_notify_duration order:
+        # make sure the email channel goes first
+        email = Channel(project=self.project, kind="email")
+        email.value = "alice@example.org"
+        email.email_verified = True
+        email.last_notify_duration = td(seconds=0)
+        email.save()
+        email.checks.add(check)
+
+        webhook = Channel(project=self.project, kind="webhook")
+        webhook.value = json.dumps(
+            {
+                "method_down": "GET",
+                "url_down": "http://example.org",
+                "body_down": "",
+                "headers_down": {},
+            }
+        )
+        webhook.last_notify_duration = td(seconds=1)
+        webhook.save()
+        webhook.checks.add(check)
+
+        logs = notify(flip)
+        assert logs
+
+        # The webhook should still have been sent
+        self.assertTrue(mock_request.called)
+        self.assertEqual(Notification.objects.get(channel=webhook).error, "")
+
+        # The email failure should be recorded, not left as "Sending"
+        self.assertEqual(
+            Notification.objects.get(channel=email).error, "Failed to send email"
+        )
+        email.refresh_from_db()
+        self.assertEqual(email.last_error, "Failed to send email")
+        self.assertFalse(email.disabled)
+
+        self.assertIn("(email) Error", logs)
+        self.assertIn("(webhook) OK", logs)

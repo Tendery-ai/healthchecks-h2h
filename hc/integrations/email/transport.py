@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import email
+import logging
 from email.message import EmailMessage
 
 from hc.accounts.models import Profile
@@ -8,6 +9,8 @@ from hc.api.models import Flip, Notification
 from hc.api.transports import Transport, TransportError, get_ping_body_bytes
 from hc.lib import emails
 from hc.lib.signing import sign_bounce_id
+
+logger = logging.getLogger(__name__)
 
 
 class Email(Transport):
@@ -76,7 +79,15 @@ class Email(Transport):
             "ping_attached": attachment is not None,
         }
 
-        emails.alert(self.channel.email.value, ctx, headers, attachment)
+        try:
+            emails.alert(self.channel.email.value, ctx, headers, attachment)
+        except OSError as e:
+            # The mail server may be down, refuse the connection, time out,
+            # or reject the message (smtplib.SMTPException is a subclass of
+            # OSError). Report it as a regular delivery failure, so it gets
+            # recorded on the notification and the channel.
+            logger.warning("Failed to send email alert", exc_info=e)
+            raise TransportError("Failed to send email") from e
 
     def is_noop(self, status: str) -> bool:
         if status == "down":

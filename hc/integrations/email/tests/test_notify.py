@@ -4,6 +4,7 @@ import email
 import json
 from datetime import datetime, timezone
 from datetime import timedelta as td
+from smtplib import SMTPRecipientsRefused, SMTPServerDisconnected
 from unittest.mock import Mock, patch
 
 import time_machine
@@ -486,3 +487,35 @@ Content-Transfer-Encoding: 8bit
         eml = message.message(policy=email.policy.SMTP).as_bytes().decode()
         for line in eml.split("\n"):
             self.assertLess(len(line), 80)
+
+    @patch("hc.lib.emails.Message.send", autospec=True)
+    def test_it_handles_connection_refused(self, send: Mock) -> None:
+        send.side_effect = ConnectionRefusedError(111, "Connection refused")
+
+        error = self.channel.notify(self.flip)
+        self.assertEqual(error, "Failed to send email")
+
+        n = Notification.objects.get()
+        self.assertEqual(n.error, "Failed to send email")
+
+        self.channel.refresh_from_db()
+        self.assertEqual(self.channel.last_error, "Failed to send email")
+        # A mail server outage is temporary, the channel should stay enabled
+        self.assertFalse(self.channel.disabled)
+
+    @patch("hc.lib.emails.Message.send", autospec=True)
+    def test_it_handles_smtp_errors(self, send: Mock) -> None:
+        send.side_effect = SMTPRecipientsRefused({})
+
+        error = self.channel.notify(self.flip)
+        self.assertEqual(error, "Failed to send email")
+
+    @patch("hc.lib.emails.time.sleep")
+    @patch("hc.lib.emails.Message.send", autospec=True)
+    def test_it_handles_persistent_disconnects(self, send: Mock, sleep: Mock) -> None:
+        send.side_effect = SMTPServerDisconnected("Connection unexpectedly closed")
+
+        error = self.channel.notify(self.flip)
+        self.assertEqual(error, "Failed to send email")
+        # EmailThread should have retried before giving up
+        self.assertEqual(send.call_count, 3)
