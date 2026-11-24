@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import socket
 import uuid
 from collections.abc import Sequence
@@ -34,6 +35,8 @@ from hc.lib import emails
 from hc.lib.date import month_boundaries, seconds_in_month
 from hc.lib.s3 import GetObjectError, get_object, put_object, remove_objects
 from hc.lib.urls import absolute_reverse
+
+logger = logging.getLogger("hc")
 
 STATUSES = (("up", "Up"), ("down", "Down"), ("new", "New"), ("paused", "Paused"))
 DEFAULT_TIMEOUT = td(days=1)
@@ -1174,6 +1177,13 @@ class Channel(models.Model):
         except transports.TransportError as e:
             disabled = True if e.permanent else disabled
             error = e.message
+
+        except Exception as e:
+            # An unexpected failure (for example, a refused SMTP connection)
+            # must not prevent other channels from being notified. Record the
+            # error on the notification, same as for TransportError.
+            logger.exception("Unexpected error in %s channel %s", self.kind, self.code)
+            error = f"Unexpected error: {type(e).__name__}: {e}"[:200]
 
         Notification.objects.filter(id=n.id).update(error=error)
         Channel.objects.filter(id=self.id).update(

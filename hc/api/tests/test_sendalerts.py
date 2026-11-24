@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import json
 from datetime import timedelta as td
 from unittest.mock import Mock, call, patch
 
 from django.utils.timezone import now
 
 from hc.api.management.commands.sendalerts import Command, notify
-from hc.api.models import Channel, Check, Flip
+from hc.api.models import Channel, Check, Flip, Notification
 from hc.api.transports import TransportError
 from hc.test import BaseTestCase
 
@@ -244,3 +245,62 @@ class SendAlertsTestCase(BaseTestCase):
         self.assertEqual(
             statsd.incr.mock_calls, [call("hc.notifications.webhook.fail")]
         )
+
+    @patch("hc.api.management.commands.sendalerts.statsd")
+    @patch("hc.api.transports.curl.request")
+    @patch("hc.lib.emails.EmailThread.run")
+    def test_it_sends_webhook_when_email_connection_fails(
+        self, email_run: Mock, request: Mock, statsd: Mock
+    ) -> None:
+        check = Check(project=self.project, status="down")
+        check.last_ping = now() - td(days=2)
+        check.save()
+
+        flip = Flip(owner=check, created=check.last_ping)
+        flip.old_status = "up"
+        flip.new_status = "down"
+        flip.save()
+
+        # Create the email channel first so it is notified first
+        email_channel = Channel.objects.create(project=self.project, kind="email")
+        email_channel.value = json.dumps(
+            {"value": "alice@example.org", "up": False, "down": True}
+        )
+        email_channel.email_verified = True
+        email_channel.save()
+        email_channel.checks.add(check)
+
+        webhook = Channel.objects.create(project=self.project, kind="webhook")
+        webhook.value = json.dumps(
+            {
+                "method_down": "GET",
+                "url_down": "http://example.org",
+                "body_down": "",
+                "headers_down": {},
+                "method_up": "GET",
+                "url_up": "",
+                "body_up": "",
+                "headers_up": {},
+            }
+        )
+        webhook.save()
+        webhook.checks.add(check)
+
+        request.return_value.status_code = 200
+        email_run.side_effect = ConnectionRefusedError("Connection refused")
+
+        logs = notify(flip)
+        assert logs is not None
+        self.assertIn("Error", logs)
+
+        # The webhook request was still sent
+        self.assertEqual(request.call_count, 1)
+
+        # The email failure is recorded on the notification and the channel
+        n = Notification.objects.get(channel=email_channel)
+        self.assertIn("Connection refused", n.error)
+        email_channel.refresh_from_db()
+        self.assertIn("Connection refused", email_channel.last_error)
+
+        n = Notification.objects.get(channel=webhook)
+        self.assertEqual(n.error, "")
