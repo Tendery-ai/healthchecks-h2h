@@ -104,6 +104,52 @@ class NotifyWebhookTestCase(BaseTestCase):
         n = Notification.objects.get()
         self.assertEqual(n.error, "Received status code 500")
 
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_webhooks_accept_any_2xx_status(self, mock_get: Mock) -> None:
+        definition = {
+            "method_down": "GET",
+            "url_down": "http://example",
+            "body_down": "",
+            "headers_down": {},
+        }
+        self._setup_data(json.dumps(definition))
+
+        for code in (200, 201, 202, 203, 204, 205, 206, 299):
+            with self.subTest(code=code):
+                mock_get.reset_mock()
+                Notification.objects.all().delete()
+                mock_get.return_value.status_code = code
+
+                self.channel.notify(self.flip)
+
+                # Any 2xx counts as delivered: one request, no retries, no error
+                self.assertEqual(mock_get.call_count, 1)
+                self.assertEqual(Notification.objects.get().error, "")
+                self.channel.refresh_from_db()
+                self.assertEqual(self.channel.last_error, "")
+
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_webhooks_treat_non_2xx_as_failure(self, mock_get: Mock) -> None:
+        definition = {
+            "method_down": "GET",
+            "url_down": "http://example",
+            "body_down": "",
+            "headers_down": {},
+        }
+        self._setup_data(json.dumps(definition))
+
+        for code in (199, 300, 304, 404):
+            with self.subTest(code=code):
+                mock_get.reset_mock()
+                Notification.objects.all().delete()
+                mock_get.return_value.status_code = code
+
+                self.channel.notify(self.flip)
+
+                self.assertEqual(mock_get.call_count, 3)
+                n = Notification.objects.get()
+                self.assertEqual(n.error, f"Received status code {code}")
+
     @patch(
         "hc.api.transports.curl.request",
         autospec=True,
