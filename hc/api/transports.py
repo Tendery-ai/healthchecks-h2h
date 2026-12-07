@@ -131,6 +131,11 @@ class RemovedTransport(Transport):
 
 class HttpTransport(Transport):
     @classmethod
+    def is_success(cls, status_code: int) -> bool:
+        # Subclasses can override this method to accept a different set of codes.
+        return status_code in (200, 201, 202, 204)
+
+    @classmethod
     def raise_for_response(cls, response: curl.Response) -> NoReturn:
         # Subclasses can override this method to produce a more specific message.
         raise TransportError(f"Received status code {response.status_code}")
@@ -158,7 +163,7 @@ class HttpTransport(Transport):
                 auth=auth,
                 timeout=30,
             )
-            if r.status_code not in (200, 201, 202, 204):
+            if not cls.is_success(r.status_code):
                 cls.raise_for_response(r)
         except curl.CurlError as e:
             raise TransportError(e.message)

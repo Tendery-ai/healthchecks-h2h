@@ -97,6 +97,18 @@ class NotifyDiscordTestCase(BaseTestCase):
         self.assertEqual(fields["Last Ping"], "Failure, 10 minutes ago")
 
     @patch("hc.api.transports.curl.request", autospec=True)
+    def test_it_treats_205_as_error(self, mock_post: Mock) -> None:
+        self._setup_data("https://example.org")
+        mock_post.return_value.status_code = 205
+
+        self.channel.notify(self.flip)
+
+        # Only Webhook accepts any 2xx code, Discord should retry 3 times:
+        self.assertEqual(mock_post.call_count, 3)
+        n = Notification.objects.get()
+        self.assertEqual(n.error, "Received status code 205")
+
+    @patch("hc.api.transports.curl.request", autospec=True)
     def test_it_disables_channel_on_404(self, mock_post: Mock) -> None:
         self._setup_data("https://example.org")
         mock_post.return_value.status_code = 404

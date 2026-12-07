@@ -104,6 +104,61 @@ class NotifyWebhookTestCase(BaseTestCase):
         n = Notification.objects.get()
         self.assertEqual(n.error, "Received status code 500")
 
+    def _notify_with_status(self, mock_get: Mock, status_code: int) -> None:
+        definition = {
+            "method_down": "GET",
+            "url_down": "http://example",
+            "body_down": "",
+            "headers_down": {},
+        }
+
+        self._setup_data(json.dumps(definition))
+        mock_get.return_value.status_code = status_code
+        self.channel.notify(self.flip)
+
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_webhooks_accept_any_2xx_status(self, mock_get: Mock) -> None:
+        for code in (203, 205, 299):
+            mock_get.reset_mock()
+            Notification.objects.all().delete()
+
+            self._notify_with_status(mock_get, code)
+
+            # Delivered on the first try, no retries, no error:
+            self.assertEqual(mock_get.call_count, 1, code)
+            n = Notification.objects.get()
+            self.assertEqual(n.error, "", code)
+
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_webhooks_reject_non_2xx_status(self, mock_get: Mock) -> None:
+        for code in (199, 300, 404, 500):
+            mock_get.reset_mock()
+            Notification.objects.all().delete()
+
+            self._notify_with_status(mock_get, code)
+
+            n = Notification.objects.get()
+            self.assertEqual(n.error, f"Received status code {code}")
+
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_webhooks_accept_205_when_sending_test_notifications(
+        self, mock_get: Mock
+    ) -> None:
+        definition = {
+            "method_down": "GET",
+            "url_down": "http://example",
+            "body_down": "",
+            "headers_down": {},
+        }
+
+        self._setup_data(json.dumps(definition))
+        mock_get.return_value.status_code = 205
+        self.channel.notify(self.flip, is_test=True)
+
+        self.assertEqual(mock_get.call_count, 1)
+        n = Notification.objects.get()
+        self.assertEqual(n.error, "")
+
     @patch(
         "hc.api.transports.curl.request",
         autospec=True,

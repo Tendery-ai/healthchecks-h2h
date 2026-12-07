@@ -124,6 +124,16 @@ class NotifySlackTestCase(BaseTestCase):
         n = Notification.objects.get()
         self.assertEqual(n.error, "Received status code 500")
 
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_it_treats_205_as_error(self, mock_post: Mock) -> None:
+        self._setup_data("123")
+        mock_post.return_value.status_code = 205
+
+        self.channel.notify(self.flip)
+
+        n = Notification.objects.get()
+        self.assertEqual(n.error, "Received status code 205")
+
     @patch(
         "hc.api.transports.curl.request",
         autospec=True,
