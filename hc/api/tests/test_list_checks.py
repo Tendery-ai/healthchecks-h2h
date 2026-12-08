@@ -191,3 +191,87 @@ class ListChecksTestCase(BaseTestCase):
         self.assertEqual(len(doc["checks"]), 1)
         check = doc["checks"][0]
         self.assertEqual(check["name"], "Alice 1")
+
+    def test_it_filters_by_status(self) -> None:
+        r = self.client.get("/api/v3/checks/?status=up", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual(r.status_code, 200)
+
+        doc = r.json()
+        self.assertEqual([c["name"] for c in doc["checks"]], ["Alice 2"])
+        self.assertEqual(doc["checks"][0]["status"], "up")
+
+    def test_it_filters_by_multiple_statuses(self) -> None:
+        self.a2.last_ping = self.now - td(days=1, minutes=30)
+        self.a2.save()
+
+        a3 = Check.objects.create(project=self.project, name="Alice 3", status="down")
+        Check.objects.create(project=self.project, name="Alice 4", status="paused")
+
+        r = self.client.get(
+            "/api/v3/checks/?status=down&status=grace", HTTP_X_API_KEY="X" * 32
+        )
+        self.assertEqual(r.status_code, 200)
+
+        by_name = {c["name"]: c["status"] for c in r.json()["checks"]}
+        self.assertEqual(by_name, {"Alice 2": "grace", a3.name: "down"})
+
+    def test_status_filter_uses_computed_status(self) -> None:
+        # Stored status is "up", but the check is past its grace time
+        self.a2.last_ping = self.now - td(days=2)
+        self.a2.save()
+
+        r = self.client.get("/api/v3/checks/?status=down", HTTP_X_API_KEY="X" * 32)
+        checks = r.json()["checks"]
+        self.assertEqual([c["name"] for c in checks], ["Alice 2"])
+        self.assertEqual(checks[0]["status"], "down")
+
+        r = self.client.get("/api/v3/checks/?status=up", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual(r.json()["checks"], [])
+
+    def test_status_filter_combines_with_tag_and_slug(self) -> None:
+        Check.objects.create(
+            project=self.project, name="Alice 3", tags="a2-tag", status="new"
+        )
+
+        r = self.client.get(
+            "/api/v3/checks/?tag=a2-tag&status=new", HTTP_X_API_KEY="X" * 32
+        )
+        self.assertEqual([c["name"] for c in r.json()["checks"]], ["Alice 3"])
+
+        r = self.client.get(
+            "/api/v3/checks/?slug=alice-1&status=up", HTTP_X_API_KEY="X" * 32
+        )
+        self.assertEqual(r.json()["checks"], [])
+
+        r = self.client.get(
+            "/api/v3/checks/?slug=alice-1&status=new", HTTP_X_API_KEY="X" * 32
+        )
+        self.assertEqual([c["name"] for c in r.json()["checks"]], ["Alice 1"])
+
+    def test_status_filter_works_with_readonly_key(self) -> None:
+        self.project.api_key_readonly = "R" * 32
+        self.project.save()
+
+        r = self.client.get("/api/v3/checks/?status=new", HTTP_X_API_KEY="R" * 32)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([c["name"] for c in r.json()["checks"]], ["Alice 1"])
+
+    def test_it_rejects_invalid_status(self) -> None:
+        r = self.client.get("/api/v3/checks/?status=bogus", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json()["error"], "invalid status: bogus")
+
+    def test_it_rejects_started_status_in_v3(self) -> None:
+        # "started" is a separate boolean field in v2+, not a status value
+        r = self.client.get("/api/v3/checks/?status=started", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual(r.status_code, 400)
+
+    def test_v1_filters_by_started_status(self) -> None:
+        self.a1.last_start = self.now
+        self.a1.save()
+
+        r = self.client.get("/api/v1/checks/?status=started", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual(r.status_code, 200)
+        checks = r.json()["checks"]
+        self.assertEqual([c["name"] for c in checks], ["Alice 1"])
+        self.assertEqual(checks[0]["status"], "started")
