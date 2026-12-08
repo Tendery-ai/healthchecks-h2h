@@ -191,3 +191,92 @@ class ListChecksTestCase(BaseTestCase):
         self.assertEqual(len(doc["checks"]), 1)
         check = doc["checks"][0]
         self.assertEqual(check["name"], "Alice 1")
+
+    def get_names(self, query: str, v: int = 3) -> list[str]:
+        r = self.client.get(f"/api/v{v}/checks/?{query}", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual(r.status_code, 200)
+        return sorted(c["name"] for c in r.json()["checks"])
+
+    def add_down_check(self) -> Check:
+        return Check.objects.create(
+            project=self.project, name="Alice 3", status="down", slug="alice-3"
+        )
+
+    def test_it_filters_by_status(self) -> None:
+        self.add_down_check()
+
+        self.assertEqual(self.get_names("status=up"), ["Alice 2"])
+        self.assertEqual(self.get_names("status=new"), ["Alice 1"])
+        self.assertEqual(self.get_names("status=down"), ["Alice 3"])
+        self.assertEqual(self.get_names("status=paused"), [])
+
+    def test_it_filters_by_multiple_statuses(self) -> None:
+        self.add_down_check()
+
+        names = self.get_names("status=down&status=new")
+        self.assertEqual(names, ["Alice 1", "Alice 3"])
+
+        names = self.get_names("status=down&status=down")
+        self.assertEqual(names, ["Alice 3"])
+
+    def test_it_filters_by_grace_and_paused(self) -> None:
+        self.a2.last_ping = self.now - td(seconds=86400 + 10)
+        self.a2.save()
+        self.a1.status = "paused"
+        self.a1.save()
+
+        self.assertEqual(self.get_names("status=grace"), ["Alice 2"])
+        self.assertEqual(self.get_names("status=paused"), ["Alice 1"])
+        self.assertEqual(
+            self.get_names("status=paused&status=grace"), ["Alice 1", "Alice 2"]
+        )
+
+    def test_status_combines_with_tag_and_slug(self) -> None:
+        self.assertEqual(self.get_names("status=new&tag=a1-tag"), ["Alice 1"])
+        self.assertEqual(self.get_names("status=up&tag=a1-tag"), [])
+        self.assertEqual(self.get_names("status=new&slug=alice-1"), ["Alice 1"])
+        self.assertEqual(self.get_names("status=up&slug=alice-1"), [])
+        self.assertEqual(
+            self.get_names("status=up&status=new&tag=a2-tag&slug=alice-1"), []
+        )
+
+    def test_status_uses_computed_status(self) -> None:
+        # Stored as "up", but overdue past the grace time
+        self.a2.last_ping = self.now - td(days=10)
+        self.a2.save()
+
+        self.assertEqual(self.get_names("status=down"), ["Alice 2"])
+        self.assertEqual(self.get_names("status=up"), [])
+
+    def test_started_status_is_v1_only(self) -> None:
+        self.a1.last_start = now()
+        self.a1.save()
+
+        self.assertEqual(self.get_names("status=started", v=1), ["Alice 1"])
+        self.assertEqual(self.get_names("status=new", v=1), [])
+        self.assertEqual(self.get_names("status=started", v=2), [])
+        self.assertEqual(self.get_names("status=new", v=2), ["Alice 1"])
+        self.assertEqual(self.get_names("status=started", v=3), [])
+
+    def test_status_filter_works_with_readonly_key(self) -> None:
+        self.project.api_key_readonly = "R" * 32
+        self.project.save()
+
+        r = self.client.get("/api/v3/checks/?status=up", HTTP_X_API_KEY="R" * 32)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([c["name"] for c in r.json()["checks"]], ["Alice 2"])
+
+    def test_status_filter_is_scoped_to_project(self) -> None:
+        Check.objects.create(project=self.bobs_project, name="Bob 1", status="down")
+        self.assertEqual(self.get_names("status=down"), [])
+
+    def test_it_rejects_invalid_status(self) -> None:
+        for query in (
+            "status=bogus",
+            "status=down&status=bogus",
+            "status=",
+            "status=DOWN",
+        ):
+            r = self.client.get(f"/api/v3/checks/?{query}", HTTP_X_API_KEY="X" * 32)
+            self.assertEqual(r.status_code, 400, query)
+            self.assertIn("invalid status", r.json()["error"])

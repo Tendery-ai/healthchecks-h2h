@@ -410,8 +410,15 @@ def _update(check: Check, spec: Spec, v: int) -> None:
         check.channel_set.set(new_channels)
 
 
+CHECK_STATUS_FILTERS = frozenset(("new", "up", "grace", "down", "paused", "started"))
+
+
 @authorize_read
 def get_checks(request: ApiRequest) -> JsonResponse:
+    statuses = set(request.GET.getlist("status"))
+    if unknown := sorted(statuses - CHECK_STATUS_FILTERS):
+        return JsonResponse({"error": f"invalid status: {unknown[0]}"}, status=400)
+
     q = Check.objects.filter(project=request.project)
     if not request.readonly:
         # Use QuerySet.only() and Prefetch() to prefetch channel codes only:
@@ -430,7 +437,10 @@ def get_checks(request: ApiRequest) -> JsonResponse:
     for check in q:
         # precise, final filtering
         if not tags or check.matches_tag_set(tags):
-            checks.append(check.to_dict(readonly=request.readonly, v=request.v))
+            d = check.to_dict(readonly=request.readonly, v=request.v)
+            # Filter on the computed status, the same one the client sees
+            if not statuses or d["status"] in statuses:
+                checks.append(d)
 
     return JsonResponse({"checks": checks})
 
