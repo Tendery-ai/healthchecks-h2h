@@ -104,6 +104,47 @@ class NotifyWebhookTestCase(BaseTestCase):
         n = Notification.objects.get()
         self.assertEqual(n.error, "Received status code 500")
 
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_webhooks_accept_any_2xx_status(self, mock_get: Mock) -> None:
+        definition = {
+            "method_down": "GET",
+            "url_down": "http://example",
+            "body_down": "",
+            "headers_down": {},
+        }
+
+        self._setup_data(json.dumps(definition))
+
+        for code in (200, 201, 202, 203, 204, 205, 206, 299):
+            mock_get.reset_mock()
+            Notification.objects.all().delete()
+            mock_get.return_value.status_code = code
+
+            self.channel.notify(self.flip)
+
+            # Any 2xx response is a success: no retries, no error
+            self.assertEqual(mock_get.call_count, 1, code)
+            n = Notification.objects.get()
+            self.assertEqual(n.error, "", code)
+
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_webhooks_dont_accept_3xx_status(self, mock_get: Mock) -> None:
+        definition = {
+            "method_down": "GET",
+            "url_down": "http://example",
+            "body_down": "",
+            "headers_down": {},
+        }
+
+        self._setup_data(json.dumps(definition))
+        mock_get.return_value.status_code = 300
+
+        self.channel.notify(self.flip)
+        self.assertEqual(mock_get.call_count, 3)
+
+        n = Notification.objects.get()
+        self.assertEqual(n.error, "Received status code 300")
+
     @patch(
         "hc.api.transports.curl.request",
         autospec=True,
@@ -130,6 +171,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_support_variables(self, mock_get: Mock) -> None:
+        mock_get.return_value.status_code = 200
         definition = {
             "method_down": "GET",
             "url_down": "http://host/$CODE/$SLUG/$STATUS/$TAG1/$TAG2/?name=$NAME",
@@ -154,6 +196,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_handle_variable_variables(self, mock_get: Mock) -> None:
+        mock_get.return_value.status_code = 200
         definition = {
             "method_down": "GET",
             "url_down": "http://host/$$NAMETAG1",
@@ -173,6 +216,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_support_post(self, mock_request: Mock) -> None:
+        mock_request.return_value.status_code = 200
         definition = {
             "method_down": "POST",
             "url_down": "http://example.com",
@@ -194,6 +238,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_dollarsign_escaping(self, mock_get: Mock) -> None:
+        mock_get.return_value.status_code = 200
         # If name or tag contains what looks like a variable reference,
         # that should be left alone:
         definition = {
@@ -215,6 +260,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_handle_up_events(self, mock_get: Mock) -> None:
+        mock_get.return_value.status_code = 200
         definition = {
             "method_up": "GET",
             "url_up": "http://bar",
@@ -245,6 +291,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_handle_unicode_post_body(self, mock_request: Mock) -> None:
+        mock_request.return_value.status_code = 200
         definition = {
             "method_down": "POST",
             "url_down": "http://foo.com",
@@ -263,6 +310,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_handle_post_headers(self, mock_request: Mock) -> None:
+        mock_request.return_value.status_code = 200
         definition = {
             "method_down": "POST",
             "url_down": "http://foo.com",
@@ -280,6 +328,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_handle_get_headers(self, mock_request: Mock) -> None:
+        mock_request.return_value.status_code = 200
         definition = {
             "method_down": "GET",
             "url_down": "http://foo.com",
@@ -296,6 +345,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_allow_user_agent_override(self, mock_request: Mock) -> None:
+        mock_request.return_value.status_code = 200
         definition = {
             "method_down": "GET",
             "url_down": "http://foo.com",
@@ -312,6 +362,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_support_variables_in_headers(self, mock_request: Mock) -> None:
+        mock_request.return_value.status_code = 200
         definition = {
             "method_down": "GET",
             "url_down": "http://foo.com",
@@ -346,6 +397,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_handle_non_ascii_in_headers(self, mock_request: Mock) -> None:
+        mock_request.return_value.status_code = 200
         definition = {
             "method_down": "GET",
             "url_down": "http://foo.com",
@@ -363,6 +415,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_handle_latin1_in_headers(self, mock_request: Mock) -> None:
+        mock_request.return_value.status_code = 200
         definition = {
             "method_down": "GET",
             "url_down": "http://foo.com",
@@ -380,6 +433,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_support_json_variable(self, mock_post: Mock) -> None:
+        mock_post.return_value.status_code = 200
         definition = {
             "method_down": "POST",
             "url_down": "http://example.org",
@@ -400,6 +454,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_support_body_variable_in_body(self, mock_post: Mock) -> None:
+        mock_post.return_value.status_code = 200
         definition = {
             "method_down": "POST",
             "url_down": "http://example.org",
@@ -416,6 +471,7 @@ class NotifyWebhookTestCase(BaseTestCase):
     def test_webhooks_dont_support_body_variable_in_url_and_headers(
         self, mock_post: Mock
     ) -> None:
+        mock_post.return_value.status_code = 200
         definition = {
             "method_down": "POST",
             "url_down": "http://example.org/$BODY",
@@ -440,6 +496,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_support_exitstatus_variable(self, mock_post: Mock) -> None:
+        mock_post.return_value.status_code = 200
         definition = {
             "method_down": "POST",
             "url_down": "http://example.org",
@@ -456,6 +513,7 @@ class NotifyWebhookTestCase(BaseTestCase):
     def test_webhooks_handle_exitstatus_variable_with_last_ping_missing(
         self, mock_post: Mock
     ) -> None:
+        mock_post.return_value.status_code = 200
         definition = {
             "method_down": "POST",
             "url_down": "http://example.org",
@@ -471,6 +529,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_handle_null_exitstatus(self, mock_post: Mock) -> None:
+        mock_post.return_value.status_code = 200
         definition = {
             "method_down": "POST",
             "url_down": "http://example.org",
@@ -487,6 +546,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_do_not_escape_name_variable(self, mock_post: Mock) -> None:
+        mock_post.return_value.status_code = 200
         definition = {
             "method_down": "POST",
             "url_down": "http://example.org",
@@ -502,6 +562,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_support_name_json_variable(self, mock_post: Mock) -> None:
+        mock_post.return_value.status_code = 200
         definition = {
             "method_down": "POST",
             "url_down": "http://example.org",
@@ -517,6 +578,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_do_not_escape_body_variable(self, mock_post: Mock) -> None:
+        mock_post.return_value.status_code = 200
         definition = {
             "method_down": "POST",
             "url_down": "http://example.org",
@@ -538,6 +600,7 @@ class NotifyWebhookTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_support_body_json_variable(self, mock_post: Mock) -> None:
+        mock_post.return_value.status_code = 200
         definition = {
             "method_down": "POST",
             "url_down": "http://example.org",
