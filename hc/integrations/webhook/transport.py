@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+from typing import NoReturn
 from urllib.parse import quote
 
 from django.conf import settings
 
 from hc.api.models import Flip, Notification
 from hc.api.transports import HttpTransport, TransportError, get_ping_body
+from hc.lib import curl
 from hc.lib.string import replace
 
 
@@ -15,6 +17,12 @@ class Webhook(HttpTransport):
     # 2xx response as a successful delivery (e.g. 203, 205), not just
     # the 200/201/202/204 that the other HTTP integrations expect.
     success_status_codes = range(200, 300)
+
+    @classmethod
+    def raise_for_response(cls, response: curl.Response) -> NoReturn:
+        # Name the integration so the error is easy to tell apart from
+        # the other HTTP integrations' "Received status code ..." errors.
+        raise TransportError(f"Webhook received status code {response.status_code}")
 
     def prepare(
         self,

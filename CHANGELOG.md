@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 
 ### Bug Fixes
 - Fix the Webhook integration to treat any 2xx response as a successful delivery
+- Change Webhook delivery errors to "Webhook received status code <code>"
 
 ## v4.4 - 2026-08-31
 

@@ -97,6 +97,20 @@ class NotifyDiscordTestCase(BaseTestCase):
         self.assertEqual(fields["Last Ping"], "Failure, 10 minutes ago")
 
     @patch("hc.api.transports.curl.request", autospec=True)
+    def test_it_handles_500(self, mock_post: Mock) -> None:
+        self._setup_data("https://example.org")
+        mock_post.return_value.status_code = 500
+
+        self.channel.notify(self.flip)
+
+        # Retried 3 times; the message has no "Webhook" prefix
+        self.assertEqual(mock_post.call_count, 3)
+        n = Notification.objects.get()
+        self.assertEqual(n.error, "Received status code 500")
+        self.channel.refresh_from_db()
+        self.assertEqual(self.channel.last_error, "Received status code 500")
+
+    @patch("hc.api.transports.curl.request", autospec=True)
     def test_it_disables_channel_on_404(self, mock_post: Mock) -> None:
         self._setup_data("https://example.org")
         mock_post.return_value.status_code = 404
@@ -106,3 +120,5 @@ class NotifyDiscordTestCase(BaseTestCase):
         self.assertEqual(mock_post.call_count, 1)
         self.channel.refresh_from_db()
         self.assertTrue(self.channel.disabled)
+        n = Notification.objects.get()
+        self.assertEqual(n.error, "Received status code 404")
