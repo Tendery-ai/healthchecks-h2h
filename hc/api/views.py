@@ -412,6 +412,16 @@ def _update(check: Check, spec: Spec, v: int) -> None:
 
 @authorize_read
 def get_checks(request: ApiRequest) -> JsonResponse:
+    # Only v1 reports "started" in the status field, see Check.to_dict()
+    with_started = request.v == 1
+    valid_statuses = {"new", "paused", "up", "grace", "down"}
+    if with_started:
+        valid_statuses.add("started")
+
+    statuses = set(request.GET.getlist("status"))
+    if not statuses <= valid_statuses:
+        return JsonResponse({"error": "invalid status value"}, status=400)
+
     q = Check.objects.filter(project=request.project)
     if not request.readonly:
         # Use QuerySet.only() and Prefetch() to prefetch channel codes only:
@@ -429,8 +439,13 @@ def get_checks(request: ApiRequest) -> JsonResponse:
     checks = []
     for check in q:
         # precise, final filtering
-        if not tags or check.matches_tag_set(tags):
-            checks.append(check.to_dict(readonly=request.readonly, v=request.v))
+        if tags and not check.matches_tag_set(tags):
+            continue
+
+        if statuses and check.get_status(with_started=with_started) not in statuses:
+            continue
+
+        checks.append(check.to_dict(readonly=request.readonly, v=request.v))
 
     return JsonResponse({"checks": checks})
 
