@@ -59,6 +59,57 @@ class NotifyWebhookTestCase(BaseTestCase):
         self.assertEqual(args, ("get", "http://example"))
         self.assertEqual(kwargs["timeout"], 30)
 
+    def _notify_with_status(self, mock_get: Mock, code: int) -> Notification:
+        definition = {
+            "method_down": "GET",
+            "url_down": "http://example",
+            "body_down": "",
+            "headers_down": {},
+        }
+
+        self._setup_data(json.dumps(definition))
+        mock_get.return_value.status_code = code
+        self.channel.notify(self.flip)
+        return Notification.objects.get(channel=self.channel)
+
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_webhooks_accept_203(self, mock_get: Mock) -> None:
+        n = self._notify_with_status(mock_get, 203)
+
+        # Delivered on the first try, no retries, no error recorded
+        self.assertEqual(mock_get.call_count, 1)
+        self.assertEqual(n.error, "")
+        self.channel.refresh_from_db()
+        self.assertEqual(self.channel.last_error, "")
+
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_webhooks_accept_205(self, mock_get: Mock) -> None:
+        n = self._notify_with_status(mock_get, 205)
+
+        self.assertEqual(mock_get.call_count, 1)
+        self.assertEqual(n.error, "")
+        self.channel.refresh_from_db()
+        self.assertEqual(self.channel.last_error, "")
+
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_webhooks_accept_every_2xx(self, mock_get: Mock) -> None:
+        for code in range(200, 300):
+            with self.subTest(code=code):
+                mock_get.reset_mock()
+                n = self._notify_with_status(mock_get, code)
+                self.assertEqual(mock_get.call_count, 1)
+                self.assertEqual(n.error, "")
+
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_webhooks_still_reject_non_2xx(self, mock_get: Mock) -> None:
+        for code in (199, 300, 304, 400, 500):
+            with self.subTest(code=code):
+                mock_get.reset_mock()
+                n = self._notify_with_status(mock_get, code)
+                # Failed deliveries are still retried 3 times
+                self.assertEqual(mock_get.call_count, 3)
+                self.assertEqual(n.error, f"Received status code {code}")
+
     @patch(
         "hc.api.transports.curl.request",
         autospec=True,

@@ -11,6 +11,11 @@ from hc.lib.string import replace
 
 
 class Webhook(HttpTransport):
+    # Webhook endpoints are arbitrary user-provided servers: treat any
+    # 2xx response as a successful delivery (e.g. 203, 205), not just
+    # the 200/201/202/204 that the other HTTP integrations expect.
+    success_status_codes = range(200, 300)
+
     def prepare(
         self,
         template: str,

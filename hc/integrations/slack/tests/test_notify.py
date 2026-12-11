@@ -124,6 +124,19 @@ class NotifySlackTestCase(BaseTestCase):
         n = Notification.objects.get()
         self.assertEqual(n.error, "Received status code 500")
 
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_it_still_treats_205_as_failure(self, mock_post: Mock) -> None:
+        # Accepting any 2xx is specific to the Webhook integration.
+        # Other HTTP integrations keep the 200/201/202/204 rule.
+        self._setup_data("123")
+        mock_post.return_value.status_code = 205
+
+        self.channel.notify(self.flip)
+
+        self.assertEqual(mock_post.call_count, 3)
+        n = Notification.objects.get()
+        self.assertEqual(n.error, "Received status code 205")
+
     @patch(
         "hc.api.transports.curl.request",
         autospec=True,

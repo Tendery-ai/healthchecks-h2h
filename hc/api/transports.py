@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Container
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from django.template.loader import render_to_string
@@ -130,6 +131,10 @@ class RemovedTransport(Transport):
 
 
 class HttpTransport(Transport):
+    # Response status codes that count as a successful delivery.
+    # Subclasses can override this to accept other codes.
+    success_status_codes: Container[int] = (200, 201, 202, 204)
+
     @classmethod
     def raise_for_response(cls, response: curl.Response) -> NoReturn:
         # Subclasses can override this method to produce a more specific message.
@@ -158,7 +163,7 @@ class HttpTransport(Transport):
                 auth=auth,
                 timeout=30,
             )
-            if r.status_code not in (200, 201, 202, 204):
+            if r.status_code not in cls.success_status_codes:
                 cls.raise_for_response(r)
         except curl.CurlError as e:
             raise TransportError(e.message)
