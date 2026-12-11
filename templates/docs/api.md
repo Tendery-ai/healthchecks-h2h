@@ -115,10 +115,25 @@ tag=&lt;value&gt;
 
     `SITE_ROOT/api/v3/checks/?tag=foo&tag=bar`
 
+status=&lt;value&gt;
+:   Filters the checks and returns only the checks with the specified status.
+    Accepted values are `new`, `up`, `grace`, `down` and `paused`.
+
+    This parameter can be repeated multiple times. When repeated, returns
+    the checks matching *any* of the specified statuses. Can be combined with
+    the `tag` and `slug` parameters.
+
+    Example:
+
+    `SITE_ROOT/api/v3/checks/?status=down&status=grace`
+
 ### Response Codes
 
 200 OK
 :   The request succeeded.
+
+400 Bad Request
+:   The `status` parameter contains an unrecognized value.
 
 401 Unauthorized
 :   The API key is either missing or invalid.

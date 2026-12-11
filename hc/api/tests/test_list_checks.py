@@ -191,3 +191,72 @@ class ListChecksTestCase(BaseTestCase):
         self.assertEqual(len(doc["checks"]), 1)
         check = doc["checks"][0]
         self.assertEqual(check["name"], "Alice 1")
+
+    def test_it_filters_by_status(self) -> None:
+        self.a1.status = "down"
+        self.a1.save()
+
+        r = self.client.get("/api/v3/checks/?status=down", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual(r.status_code, 200)
+
+        checks = r.json()["checks"]
+        self.assertEqual(len(checks), 1)
+        self.assertEqual(checks[0]["name"], "Alice 1")
+
+    def test_it_filters_by_multiple_statuses(self) -> None:
+        self.a1.status = "down"
+        self.a1.save()
+
+        # a2 is "up" until its timeout elapses, then in grace
+        self.a2.last_ping = self.now - td(seconds=86400 + 60)
+        self.a2.save()
+
+        r = self.client.get(
+            "/api/v3/checks/?status=down&status=grace", HTTP_X_API_KEY="X" * 32
+        )
+        names = {c["name"] for c in r.json()["checks"]}
+        self.assertEqual(names, {"Alice 1", "Alice 2"})
+
+        r = self.client.get("/api/v3/checks/?status=grace", HTTP_X_API_KEY="X" * 32)
+        names = {c["name"] for c in r.json()["checks"]}
+        self.assertEqual(names, {"Alice 2"})
+
+    def test_status_filter_returns_empty_result_if_no_match(self) -> None:
+        r = self.client.get("/api/v3/checks/?status=paused", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["checks"], [])
+
+    def test_status_filter_combines_with_tag_and_slug(self) -> None:
+        r = self.client.get(
+            "/api/v3/checks/?status=new&tag=a1-tag&slug=alice-1",
+            HTTP_X_API_KEY="X" * 32,
+        )
+        self.assertEqual([c["name"] for c in r.json()["checks"]], ["Alice 1"])
+
+        r = self.client.get(
+            "/api/v3/checks/?status=up&tag=a1-tag", HTTP_X_API_KEY="X" * 32
+        )
+        self.assertEqual(r.json()["checks"], [])
+
+    def test_status_filter_uses_effective_status(self) -> None:
+        # Stored status is "up" but the check is overdue past its grace time
+        self.a2.last_ping = self.now - td(days=3)
+        self.a2.save()
+
+        r = self.client.get("/api/v3/checks/?status=down", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual([c["name"] for c in r.json()["checks"]], ["Alice 2"])
+
+    def test_it_rejects_invalid_status(self) -> None:
+        r = self.client.get("/api/v3/checks/?status=bogus", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json()["error"], "invalid status: bogus")
+
+    def test_status_started_is_only_valid_in_v1(self) -> None:
+        self.a1.last_start = now()
+        self.a1.save()
+
+        r = self.client.get("/api/v1/checks/?status=started", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual([c["name"] for c in r.json()["checks"]], ["Alice 1"])
+
+        r = self.client.get("/api/v3/checks/?status=started", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual(r.status_code, 400)

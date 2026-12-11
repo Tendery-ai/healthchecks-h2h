@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 ### Improvements
 - Fix project invite email template to mangle URLs in project names
 - Fix transfer request email template to mangle URLs in project names
+- Add the `status` query parameter to the "List Existing Checks" API call
 
 ## v4.4 - 2026-08-31
 

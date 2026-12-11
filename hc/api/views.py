@@ -426,11 +426,27 @@ def get_checks(request: ApiRequest) -> JsonResponse:
     if slug := request.GET.get("slug"):
         q = q.filter(slug=slug)
 
+    # Status is computed from timestamps at request time, so it cannot be
+    # filtered in SQL. Filter against the status value the response reports.
+    statuses = set(request.GET.getlist("status"))
+    valid_statuses = {"new", "up", "grace", "down", "paused"}
+    if request.v == 1:
+        valid_statuses.add("started")
+    for status in statuses:
+        if status not in valid_statuses:
+            return JsonResponse({"error": f"invalid status: {status}"}, status=400)
+
     checks = []
     for check in q:
         # precise, final filtering
-        if not tags or check.matches_tag_set(tags):
-            checks.append(check.to_dict(readonly=request.readonly, v=request.v))
+        if tags and not check.matches_tag_set(tags):
+            continue
+
+        if statuses:
+            if check.get_status(with_started=request.v == 1) not in statuses:
+                continue
+
+        checks.append(check.to_dict(readonly=request.readonly, v=request.v))
 
     return JsonResponse({"checks": checks})
 
