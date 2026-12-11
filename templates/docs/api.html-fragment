@@ -140,7 +140,7 @@ eventually see HTTP 429 errors.</p>
 <h2 class="rule" id="list-checks">List Existing Checks</h2>
 <p><code>GET SITE_ROOT/api/v3/checks/</code></p>
 <p>Returns a list of checks belonging to the user, optionally filtered by
-one or more tags.</p>
+slug, one or more tags, and one or more statuses.</p>
 <h3>Query Parameters</h3>
 <dl>
 <dt>slug=&lt;value&gt;</dt>
@@ -159,11 +159,25 @@ specified value.</p>
 <p>Example:</p>
 <p><code>SITE_ROOT/api/v3/checks/?tag=foo&amp;tag=bar</code></p>
 </dd>
+<dt>status=&lt;value&gt;</dt>
+<dd>
+<p>Filters the checks and returns only the checks with the specified status.
+Valid values: <code>new</code>, <code>up</code>, <code>grace</code>, <code>down</code>, <code>paused</code>. The value is matched
+against the <code>status</code> field the API returns for each check, which reflects
+the check's current state at the time of the request.</p>
+<p>This parameter can be repeated multiple times. A check is returned if
+its status matches any of the specified values. The status filter can be
+combined with the <code>slug</code> and <code>tag</code> filters.</p>
+<p>Example:</p>
+<p><code>SITE_ROOT/api/v3/checks/?status=down&amp;status=grace</code></p>
+</dd>
 </dl>
 <h3>Response Codes</h3>
 <dl>
 <dt>200 OK</dt>
 <dd>The request succeeded.</dd>
+<dt>400 Bad Request</dt>
+<dd>The <code>status</code> parameter has an invalid value.</dd>
 <dt>401 Unauthorized</dt>
 <dd>The API key is either missing or invalid.</dd>
 </dl>

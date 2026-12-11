@@ -410,6 +410,12 @@ def _update(check: Check, spec: Spec, v: int) -> None:
         check.channel_set.set(new_channels)
 
 
+# Values the "status" filter of the list checks API accepts. They match the
+# values Check.get_status() can report: API v1 also reports "started".
+LIST_STATUSES = frozenset(("new", "up", "grace", "down", "paused"))
+LIST_STATUSES_V1 = LIST_STATUSES | {"started"}
+
+
 @authorize_read
 def get_checks(request: ApiRequest) -> JsonResponse:
     q = Check.objects.filter(project=request.project)
@@ -426,11 +432,25 @@ def get_checks(request: ApiRequest) -> JsonResponse:
     if slug := request.GET.get("slug"):
         q = q.filter(slug=slug)
 
+    # Status is computed from timestamps ("grace" and "down" are not always
+    # stored), so filter on the same value the response reports. Blank values
+    # (?status=) are ignored, so a dashboard with an empty selector lists all.
+    statuses = {v for v in request.GET.getlist("status") if v}
+    valid_statuses = LIST_STATUSES_V1 if request.v == 1 else LIST_STATUSES
+    if invalid := sorted(statuses - valid_statuses):
+        return JsonResponse({"error": f"invalid status: {invalid[0]}"}, status=400)
+
     checks = []
     for check in q:
         # precise, final filtering
-        if not tags or check.matches_tag_set(tags):
-            checks.append(check.to_dict(readonly=request.readonly, v=request.v))
+        if tags and not check.matches_tag_set(tags):
+            continue
+
+        doc = check.to_dict(readonly=request.readonly, v=request.v)
+        if statuses and doc["status"] not in statuses:
+            continue
+
+        checks.append(doc)
 
     return JsonResponse({"checks": checks})
 

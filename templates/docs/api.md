@@ -92,7 +92,7 @@ eventually see HTTP 429 errors.
 `GET SITE_ROOT/api/v3/checks/`
 
 Returns a list of checks belonging to the user, optionally filtered by
-one or more tags.
+slug, one or more tags, and one or more statuses.
 
 ### Query Parameters
 
@@ -115,10 +115,27 @@ tag=&lt;value&gt;
 
     `SITE_ROOT/api/v3/checks/?tag=foo&tag=bar`
 
+status=&lt;value&gt;
+:   Filters the checks and returns only the checks with the specified status.
+    Valid values: `new`, `up`, `grace`, `down`, `paused`. The value is matched
+    against the `status` field the API returns for each check, which reflects
+    the check's current state at the time of the request.
+
+    This parameter can be repeated multiple times. A check is returned if
+    its status matches any of the specified values. The status filter can be
+    combined with the `slug` and `tag` filters.
+
+    Example:
+
+    `SITE_ROOT/api/v3/checks/?status=down&status=grace`
+
 ### Response Codes
 
 200 OK
 :   The request succeeded.
+
+400 Bad Request
+:   The `status` parameter has an invalid value.
 
 401 Unauthorized
 :   The API key is either missing or invalid.
