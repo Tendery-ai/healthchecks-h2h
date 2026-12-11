@@ -136,6 +136,11 @@ class HttpTransport(Transport):
         raise TransportError(f"Received status code {response.status_code}")
 
     @classmethod
+    def is_success(cls, response: curl.Response) -> bool:
+        # Subclasses can override this method to accept more status codes.
+        return response.status_code in (200, 201, 202, 204)
+
+    @classmethod
     def _request(
         cls,
         method: str,
@@ -158,7 +163,7 @@ class HttpTransport(Transport):
                 auth=auth,
                 timeout=30,
             )
-            if not 200 <= r.status_code < 300:
+            if not cls.is_success(r):
                 cls.raise_for_response(r)
         except curl.CurlError as e:
             raise TransportError(e.message)

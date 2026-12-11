@@ -65,7 +65,6 @@ class NotifyPushbulletTestCase(BaseTestCase):
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_it_reports_down_duration(self, mock_post: Mock) -> None:
-        mock_post.return_value.status_code = 200
         self.flip.save()
 
         up_flip = Flip(owner=self.check)

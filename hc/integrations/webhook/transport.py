@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+from typing import NoReturn
 from urllib.parse import quote
 
 from django.conf import settings
 
 from hc.api.models import Flip, Notification
 from hc.api.transports import HttpTransport, TransportError, get_ping_body
+from hc.lib import curl
 from hc.lib.string import replace
 
 
@@ -57,6 +59,14 @@ class Webhook(HttpTransport):
             result = result.encode("latin-1", "xmlcharrefreplace").decode("latin-1")
 
         return result
+
+    @classmethod
+    def is_success(cls, response: curl.Response) -> bool:
+        return 200 <= response.status_code < 300
+
+    @classmethod
+    def raise_for_response(cls, response: curl.Response) -> NoReturn:
+        raise TransportError(f"Webhook received status code {response.status_code}")
 
     def is_noop(self, status: str) -> bool:
         spec = self.channel.webhook_spec(status)

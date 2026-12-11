@@ -102,7 +102,24 @@ class NotifyWebhookTestCase(BaseTestCase):
         self.assertEqual(mock_get.call_count, 3)
 
         n = Notification.objects.get()
-        self.assertEqual(n.error, "Received status code 500")
+        self.assertEqual(n.error, "Webhook received status code 500")
+
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_webhooks_handle_404(self, mock_get: Mock) -> None:
+        definition = {
+            "method_down": "GET",
+            "url_down": "http://example",
+            "body_down": "",
+            "headers_down": {},
+        }
+
+        self._setup_data(json.dumps(definition))
+        mock_get.return_value.status_code = 404
+
+        self.channel.notify(self.flip)
+
+        n = Notification.objects.get()
+        self.assertEqual(n.error, "Webhook received status code 404")
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_accept_any_2xx_status(self, mock_get: Mock) -> None:
@@ -143,7 +160,7 @@ class NotifyWebhookTestCase(BaseTestCase):
         self.assertEqual(mock_get.call_count, 3)
 
         n = Notification.objects.get()
-        self.assertEqual(n.error, "Received status code 300")
+        self.assertEqual(n.error, "Webhook received status code 300")
 
     @patch(
         "hc.api.transports.curl.request",
