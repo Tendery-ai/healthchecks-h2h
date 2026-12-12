@@ -104,6 +104,52 @@ class NotifyWebhookTestCase(BaseTestCase):
         n = Notification.objects.get()
         self.assertEqual(n.error, "Received status code 500")
 
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_webhooks_accept_any_2xx(self, mock_get: Mock) -> None:
+        definition = {
+            "method_down": "GET",
+            "url_down": "http://example",
+            "body_down": "",
+            "headers_down": {},
+        }
+
+        for code in (200, 203, 205, 299):
+            with self.subTest(code=code):
+                Notification.objects.all().delete()
+                mock_get.reset_mock()
+                self._setup_data(json.dumps(definition))
+                mock_get.return_value.status_code = code
+
+                self.channel.notify(self.flip)
+
+                # Delivered, no retries
+                self.assertEqual(mock_get.call_count, 1)
+                n = Notification.objects.get()
+                self.assertEqual(n.error, "")
+
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_webhooks_reject_non_2xx(self, mock_get: Mock) -> None:
+        definition = {
+            "method_down": "GET",
+            "url_down": "http://example",
+            "body_down": "",
+            "headers_down": {},
+        }
+
+        for code in (199, 300, 302, 400, 404):
+            with self.subTest(code=code):
+                Notification.objects.all().delete()
+                mock_get.reset_mock()
+                self._setup_data(json.dumps(definition))
+                mock_get.return_value.status_code = code
+
+                self.channel.notify(self.flip)
+
+                # The transport should have retried 3 times
+                self.assertEqual(mock_get.call_count, 3)
+                n = Notification.objects.get()
+                self.assertEqual(n.error, f"Received status code {code}")
+
     @patch(
         "hc.api.transports.curl.request",
         autospec=True,

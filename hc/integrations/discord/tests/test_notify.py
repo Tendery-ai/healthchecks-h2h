@@ -106,3 +106,19 @@ class NotifyDiscordTestCase(BaseTestCase):
         self.assertEqual(mock_post.call_count, 1)
         self.channel.refresh_from_db()
         self.assertTrue(self.channel.disabled)
+
+    @patch("hc.api.transports.curl.request", autospec=True)
+    def test_it_rejects_non_default_2xx(self, mock_post: Mock) -> None:
+        # Only Webhook accepts any 2xx status, other HTTP integrations don't
+        for code in (203, 205):
+            with self.subTest(code=code):
+                Notification.objects.all().delete()
+                mock_post.reset_mock()
+                self._setup_data("https://example.org")
+                mock_post.return_value.status_code = code
+
+                self.channel.notify(self.flip)
+
+                self.assertEqual(mock_post.call_count, 3)
+                n = Notification.objects.get()
+                self.assertEqual(n.error, f"Received status code {code}")

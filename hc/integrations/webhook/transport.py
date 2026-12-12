@@ -11,6 +11,11 @@ from hc.lib.string import replace
 
 
 class Webhook(HttpTransport):
+    @classmethod
+    def is_success_status(cls, status_code: int) -> bool:
+        # User-provided endpoints may reply with any 2xx status code.
+        return status_code // 100 == 2
+
     def prepare(
         self,
         template: str,
