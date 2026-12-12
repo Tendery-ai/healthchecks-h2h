@@ -102,7 +102,7 @@ class NotifyWebhookTestCase(BaseTestCase):
         self.assertEqual(mock_get.call_count, 3)
 
         n = Notification.objects.get()
-        self.assertEqual(n.error, "Received status code 500")
+        self.assertEqual(n.error, "Webhook received status code 500")
 
     @patch("hc.api.transports.curl.request", autospec=True)
     def test_webhooks_accept_any_2xx(self, mock_get: Mock) -> None:
@@ -148,7 +148,7 @@ class NotifyWebhookTestCase(BaseTestCase):
                 # The transport should have retried 3 times
                 self.assertEqual(mock_get.call_count, 3)
                 n = Notification.objects.get()
-                self.assertEqual(n.error, f"Received status code {code}")
+                self.assertEqual(n.error, f"Webhook received status code {code}")
 
     @patch(
         "hc.api.transports.curl.request",
